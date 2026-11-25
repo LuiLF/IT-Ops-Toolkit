@@ -1,0 +1,19 @@
+# Editor
+.vscode/
+
+# Windows
+Thumbs.db
+Desktop.ini
+
+# Logs and reports
+*.log
+/reports/
+
+# Temporary files
+*.tmp
+*.bak
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
