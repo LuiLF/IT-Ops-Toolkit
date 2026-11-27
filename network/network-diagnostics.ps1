@@ -1,53 +1,15 @@
-﻿$destino = "google.com"
-$porta = 443
-$ipExterno = "1.1.1.1"
+﻿# IT-Ops-Toolkit | Network Troubleshooter v0.5
+# Windows PowerShell 5.1
 
-$resultado = Test-NetConnection -ComputerName $destino -Port $porta
-$config = Get-NetIPConfiguration
-$gateway = $config.IPv4DefaultGateway.NextHop
-$gatewayTest = $null
-$externa = Test-Connection -ComputerName $ipExterno -Count 2 -Quiet
+# Funções de apresentação
 
-# Testes iniciais
+function Write-Section {
+    param ([string]$titulo)
 
-if ($resultado.TcpTestSucceeded) {
-    Write-Host "[TCP] Conexão estabelecida" -ForegroundColor Green
-}
-else {
-    Write-Host "[TCP] Conexão não estabelecida" -ForegroundColor Red
-}
-
-if ($gateway) {
-    Write-Host "[Gateway] Configurado" -ForegroundColor Green
-    $gatewayTest = Test-Connection $gateway -Count 2 -Quiet
-
-    if ($gatewayTest) {
-        Write-Host "[Gateway] Respondeu ao ICMP" -ForegroundColor Green
-    }
-    else {
-        Write-Host "[Gateway] Não respondeu ao ICMP" -ForegroundColor Red
-    }
-}
-else {
-    Write-Host "[Gateway] Não configurado" -ForegroundColor Red
-}
-
-if ($externa) {
-    Write-Host "[ICMP externo] Respondeu ao ICMP" -ForegroundColor Green
-}
-else {
-    Write-Host "[ICMP externo] Não respondeu ao ICMP" -ForegroundColor Red
-}
-
-try {
-    Resolve-DnsName -Name $destino -Type A -ErrorAction Stop | Out-Null
-    Write-Host "[DNS] Resolução bem-sucedida" -ForegroundColor Green
-    $dnsTest = $true
-}
-catch {
-    Write-Host "[DNS] Falha na resolução" -ForegroundColor Red
-    Write-Host $_.Exception.Message -ForegroundColor Yellow
-    $dnsTest = $false
+    Write-Host ""
+    Write-Host ("-" * 56) -ForegroundColor Cyan
+    Write-Host $titulo -ForegroundColor Cyan
+    Write-Host ("-" * 56) -ForegroundColor Cyan
 }
 
 # Interpretação dos resultados
@@ -55,7 +17,7 @@ catch {
 function Get-NetworkDiagnosis {
     param ($gateway, $gatewayTest, $externa, $dnsTest, $resultado)
 
-    Write-Host "`n===== DIAGNÓSTICO =====" -ForegroundColor Cyan
+    Write-Section "INTERPRETAÇÃO DOS RESULTADOS"
 
     if ($gatewayTest -and $externa -and $dnsTest -and $resultado.TcpTestSucceeded) {
         Write-Host "Nenhuma falha identificada nos testes realizados." -ForegroundColor Green
@@ -121,7 +83,7 @@ function Get-NetworkDiagnosis {
 function Invoke-DnsTroubleshooting {
     param ($destino)
 
-    Write-Host "`n===== TROUBLESHOOTING DNS =====" -ForegroundColor Cyan
+    Write-Section "TROUBLESHOOTING DNS"
 
     Write-Host "`n[Servidores DNS configurados]"
     Get-DnsClientServerAddress -AddressFamily IPv4 |
@@ -145,22 +107,22 @@ function Invoke-DnsTroubleshooting {
 
     if ($resultadosDns["8.8.8.8"] -and $resultadosDns["1.1.1.1"]) {
         Write-Host "[DNS] Possível problema no DNS padrão." -ForegroundColor Yellow
-        Write-Host "[Recomendação] Verifique os servidores DNS configurados e o cache DNS."
+        Write-Host "[Recomendação] Verifique os servidores DNS configurados e o cache DNS." -ForegroundColor Gray
     }
     elseif ($resultadosDns["8.8.8.8"]) {
         Write-Host "[DNS] Apenas o Google DNS conseguiu resolver." -ForegroundColor Yellow
-        Write-Host "[Recomendação] Investigue a comunicação com os demais servidores DNS e possíveis restrições de rede."
+        Write-Host "[Recomendação] Investigue a comunicação com os demais servidores DNS e possíveis restrições de rede." -ForegroundColor Gray
     }
     elseif ($resultadosDns["1.1.1.1"]) {
         Write-Host "[DNS] Apenas o Cloudflare DNS conseguiu resolver." -ForegroundColor Yellow
-        Write-Host "[Recomendação] Investigue a comunicação com os demais servidores DNS e possíveis restrições de rede."
+        Write-Host "[Recomendação] Investigue a comunicação com os demais servidores DNS e possíveis restrições de rede." -ForegroundColor Gray
     }
     else {
         Write-Host "[DNS] Possível problema mais amplo de resolução DNS." -ForegroundColor Yellow
-        Write-Host "[Recomendação] Teste outro domínio e verifique a conectividade e possíveis bloqueios de consultas DNS."
+        Write-Host "[Recomendação] Teste outro domínio e verifique a conectividade e possíveis bloqueios de consultas DNS." -ForegroundColor Gray
     }
 
-    Write-Host "[Recomendação] Consulte as políticas de rede antes de alterar servidores DNS."
+    Write-Host "[Recomendação] Consulte as políticas de rede antes de alterar servidores DNS." -ForegroundColor Gray
     return $resultadosDns
 }
 
@@ -171,7 +133,7 @@ function Invoke-GatewayTroubleshooting {
 
     $interfacesAfetadas = @()
 
-    Write-Host "`n===== TROUBLESHOOTING GATEWAY =====" -ForegroundColor Cyan
+    Write-Section "TROUBLESHOOTING GATEWAY"
 
     if (-not $gateway) {
         Write-Host "`n[Interfaces de rede]"
@@ -192,7 +154,7 @@ function Invoke-GatewayTroubleshooting {
 
         if ($apipa) {
             Write-Host "[APIPA] Possível falha na obtenção de endereço via DHCP." -ForegroundColor Yellow
-            Write-Host "[Recomendação] Verifique a conexão física, a configuração do adaptador e a disponibilidade do DHCP."
+            Write-Host "[Recomendação] Verifique a conexão física, a configuração do adaptador e a disponibilidade do DHCP." -ForegroundColor Gray
 
             foreach ($endereco in $apipa) {
                 $interfaceDhcp = Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex $endereco.InterfaceIndex -ErrorAction SilentlyContinue
@@ -204,8 +166,9 @@ function Invoke-GatewayTroubleshooting {
         }
         else {
             Write-Host "[APIPA] Nenhum endereço APIPA identificado." -ForegroundColor Green
-            Write-Host "[Recomendação] Verifique a configuração IPv4 e a existência de uma rota padrão."
+            Write-Host "[Recomendação] Verifique a configuração IPv4 e a existência de uma rota padrão." -ForegroundColor Gray
         }
+        
     }
     else {
         Write-Host "`n[Tabela ARP]"
@@ -216,22 +179,21 @@ function Invoke-GatewayTroubleshooting {
 
         if (-not $neighbor) {
             Write-Host "[ARP] Nenhum registro encontrado para o gateway." -ForegroundColor Yellow
-            Write-Host "[Recomendação] Verifique a comunicação local e repita o teste com o gateway."
+            Write-Host "[Recomendação] Verifique a comunicação local e repita o teste com o gateway." -ForegroundColor Gray
         }
         elseif ($neighbor.State -eq "Reachable") {
             Write-Host "[ARP] Evidência recente de comunicação com o gateway." -ForegroundColor Green
-            Write-Host "[Recomendação] Investigue um possível bloqueio de ICMP."
+            Write-Host "[Recomendação] Investigue um possível bloqueio de ICMP." -ForegroundColor Gray
         }
         elseif ($neighbor.State -in @("Unreachable", "Incomplete")) {
             Write-Host "[ARP] Possível falha de comunicação local." -ForegroundColor Red
-            Write-Host "[Recomendação] Verifique o adaptador, os cabos e a conexão com o roteador."
+            Write-Host "[Recomendação] Verifique o adaptador, os cabos e a conexão com o roteador." -ForegroundColor Gray
         }
         else {
             Write-Host "[ARP] Estado do vizinho: $($neighbor.State)" -ForegroundColor Yellow
-            Write-Host "[Recomendação] Verifique novamente a comunicação com o gateway."
+            Write-Host "[Recomendação] Verifique novamente a comunicação com o gateway." -ForegroundColor Gray
         }
     }
-
     return $interfacesAfetadas
 }
 
@@ -240,13 +202,13 @@ function Invoke-GatewayTroubleshooting {
 function Invoke-ExternalTroubleshooting {
     param ($ipExterno)
 
-    Write-Host "`n===== TROUBLESHOOTING EXTERNO =====" -ForegroundColor Cyan
+    Write-Section "TROUBLESHOOTING EXTERNO"
 
     Write-Host "`n[Rastreamento de rota]"
     tracert -d -h 15 -w 1000 $ipExterno | Out-Host
 
-    Write-Host "[Recomendação] Analise os saltos e verifique possíveis problemas de roteamento."
-    Write-Host "[Recomendação] A ausência de resposta em um salto não indica necessariamente uma falha."
+    Write-Host "[Recomendação] Analise os saltos e verifique possíveis problemas de roteamento." -ForegroundColor Gray
+    Write-Host "[Recomendação] A ausência de resposta em um salto não indica necessariamente uma falha." -ForegroundColor Gray
 }
 
 # Troubleshooting TCP
@@ -254,17 +216,17 @@ function Invoke-ExternalTroubleshooting {
 function Invoke-TcpTroubleshooting {
     param ($porta)
 
-    Write-Host "`n===== TROUBLESHOOTING TCP =====" -ForegroundColor Cyan
+    Write-Section "TROUBLESHOOTING TCP"
 
     $alternativo = Test-NetConnection -ComputerName cloudflare.com -Port $porta
 
     if ($alternativo.TcpTestSucceeded) {
         Write-Host "[TCP] Conexão com destino alternativo estabelecida." -ForegroundColor Green
-        Write-Host "[Recomendação] Investigue possíveis restrições ou indisponibilidade do destino original."
+        Write-Host "[Recomendação] Investigue possíveis restrições ou indisponibilidade do destino original." -ForegroundColor Gray
     }
     else {
         Write-Host "[TCP] Conexão com destino alternativo também falhou." -ForegroundColor Red
-        Write-Host "[Recomendação] Verifique regras de firewall, conectividade e possíveis restrições de rede."
+        Write-Host "[Recomendação] Verifique regras de firewall, conectividade e possíveis restrições de rede." -ForegroundColor Gray
     }
 }
 
@@ -273,35 +235,50 @@ function Invoke-TcpTroubleshooting {
 function Invoke-DnsCorrection {
     param ($destino)
 
-    Write-Host "`n===== CORREÇÃO DNS =====" -ForegroundColor Cyan
+    Write-Section "CORREÇÃO DNS"
 
     Write-Host "A limpeza remove os registros DNS armazenados localmente." -ForegroundColor Yellow
     $resposta = Read-Host "Deseja limpar o cache DNS? (S/N)"
 
     if ($resposta.Trim() -in @("S", "Sim")) {
-        Write-Host "[DNS] Limpando cache do DNS" -ForegroundColor Yellow
+        Write-Host "[DNS] Limpando cache DNS..." -ForegroundColor Yellow
 
         try {
-            Clear-DnsClientCache -ErrorAction Stop
+            Clear-DnsClientCache -ErrorAction Stop | Out-Null
             Write-Host "[DNS] Cache limpo com sucesso." -ForegroundColor Green
         }
         catch {
             Write-Host "[DNS] Falha na limpeza do cache." -ForegroundColor Red
             Write-Host $_.Exception.Message -ForegroundColor Yellow
-            return
+            return @{
+                Estado  = "Falha na execução"
+                Reteste = $null
+            }
         }
-        
+
+        Write-Section "RETESTE DNS"
+
         try {
             Resolve-DnsName -Name $destino -Type A -ErrorAction Stop | Out-Null
-            Write-Host "[DNS] Resolução DNS bem-sucedida após a limpeza" -ForegroundColor Green
+            Write-Host "[DNS] Resolução DNS bem-sucedida após a limpeza." -ForegroundColor Green
+            $reteste = $true
         }
         catch {
             Write-Host "[DNS] Falha na resolução DNS." -ForegroundColor Red
             Write-Host $_.Exception.Message -ForegroundColor Yellow
+            $reteste = $false
+        }
+        return @{
+            Estado  = "Executada com sucesso"
+            Reteste = $reteste
         }
     }
     else {
         Write-Host "[DNS] Limpeza cancelada." -ForegroundColor Yellow
+        return @{
+            Estado  = "Cancelada pelo usuário"
+            Reteste = $null
+        }
     }
 }
 
@@ -319,11 +296,13 @@ function Test-Administrator {
 function Invoke-DhcpCorrection {
     param ($adaptador)
 
+    Write-Section "CORREÇÃO DHCP"
+
     $adaptador = @($adaptador | Where-Object { $null -ne $_ })
 
     if ($adaptador.Count -eq 0) {
         Write-Host "Nenhum adaptador elegível foi encontrado."
-        return
+        return @{ Estado = "Não recomendada"; Reteste = $null }
     }
     elseif ($adaptador.Count -eq 1) {
         Write-Host "Adaptador encontrado: $($adaptador.InterfaceAlias)"
@@ -345,10 +324,10 @@ function Invoke-DhcpCorrection {
         }
         else {
             Write-Host "Seleção inválida." -ForegroundColor Red
-            return
+            return @{ Estado = "Seleção inválida"; Reteste = $null }
         }
     }
-    Write-Host "Adaptador selecionado: $($selecionado.InterfaceAlias)"
+    Write-Host "`nAdaptador selecionado: $($selecionado.InterfaceAlias)"
 
     Write-Host "A conexão poderá ser temporariamente interrompida." -ForegroundColor Yellow
 
@@ -357,7 +336,7 @@ function Invoke-DhcpCorrection {
     if ($resposta.Trim() -in @("S", "Sim")) {
         if ($selecionado.InterfaceAlias -match '[*?]') {
             Write-Host "[DHCP] Nome de adaptador incompatível com renovação direcionada." -ForegroundColor Red
-            return
+            return @{ Estado = "Não executada: adaptador incompatível"; Reteste = $null }
         }
 
         ipconfig /renew "$($selecionado.InterfaceAlias)" | Out-Host
@@ -367,12 +346,12 @@ function Invoke-DhcpCorrection {
         }
         else {
             Write-Host "[DHCP] Falha na renovação. Código de saída: $LASTEXITCODE" -ForegroundColor Red
-            return
+            return @{ Estado = "Falha na execução"; Reteste = $null }
         }
     }
     else {
         Write-Host "[DHCP] Renovação cancelada." -ForegroundColor Yellow
-        return
+        return @{ Estado = "Cancelada pelo usuário"; Reteste = $null }
     }
 
     try {
@@ -381,77 +360,468 @@ function Invoke-DhcpCorrection {
     catch {
         Write-Host "[DHCP] Não foi possível consultar a interface após a renovação." -ForegroundColor Red
         Write-Host $_.Exception.Message -ForegroundColor Yellow
-        return
+        return @{ Estado = "Executada com sucesso"; Reteste = $null }
     }
     $novoIp = $novaConfig.IPv4Address.IPAddress
     $novoGateway = $novaConfig.IPv4DefaultGateway.NextHop
 
-    Write-Host "`n===== RETESTE DHCP =====" -ForegroundColor Cyan
+    $reteste = @{
+        IPv4    = [bool]$novoIp
+        APIPA   = $null
+        Gateway = $null
+        ICMP    = $null
+    }
+
+    Write-Section "RETESTE DHCP"
 
     if (-not $novoIp) {
         Write-Host "[IPv4] Nenhum endereço IPv4 encontrado." -ForegroundColor Red
-        return
+        return @{ Estado = "Executada com sucesso"; Reteste = $reteste }
     }
 
     Write-Host "[IPv4] Endereço atual: $novoIp"
 
-    if (@($novoIp) -like "169.254.*") {
+    $reteste.APIPA = [bool](@($novoIp) -like "169.254.*")
+
+    if ($reteste.APIPA) {
         Write-Host "[APIPA] Possível falha na obtenção de endereço via DHCP." -ForegroundColor Yellow
-        return
+        return @{ Estado = "Executada com sucesso"; Reteste = $reteste }
     }
     else {
         Write-Host "[APIPA] Nenhum endereço APIPA identificado." -ForegroundColor Green
     }
 
+    $reteste.Gateway = [bool]$novoGateway
+
     if ($novoGateway) {
-        Write-Host "[Gateway] Configurado" -ForegroundColor Green
+        Write-Host "[Gateway] Configurado." -ForegroundColor Green
 
         $novoGatewayTest = Test-Connection -ComputerName $novoGateway -Count 2 -Quiet
 
+        $reteste.ICMP = $novoGatewayTest
+
         if ($novoGatewayTest) {
-            Write-Host "[Gateway] Respondeu ao ICMP" -ForegroundColor Green
+            Write-Host "[Gateway] Respondeu ao ICMP." -ForegroundColor Green
         }
         else {
-            Write-Host "[Gateway] Não respondeu ao ICMP" -ForegroundColor Yellow
+            Write-Host "[Gateway] Não respondeu ao ICMP." -ForegroundColor Yellow
         }
     }
     else {
-        Write-Host "[Gateway] Não configurado" -ForegroundColor Yellow
+        Write-Host "[Gateway] Não configurado." -ForegroundColor Yellow
+    }
+
+    return @{ Estado = "Executada com sucesso"; Reteste = $reteste }
+}
+
+function Export-NetworkReport {
+    param ($resultados, $correcoes)
+
+    try {
+        $raizProjeto = Split-Path -Parent $PSScriptRoot
+        $pastaRelatorios = Join-Path -Path $raizProjeto -ChildPath "reports"
+
+        # Preparação do diretório
+
+        if (-not (Test-Path -LiteralPath $pastaRelatorios -PathType Container)) {
+            New-Item -Path $pastaRelatorios -ItemType Directory -ErrorAction Stop | Out-Null
+        }
+
+        # Nome e caminho do relatório
+
+        $data = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
+        $nomeArquivo = "network-diagnostics_$data.txt"
+        $caminho = Join-Path -Path $pastaRelatorios -ChildPath $nomeArquivo
+
+        # Proteção contra nomes duplicados
+
+        $contador = 1
+
+        while (Test-Path -LiteralPath $caminho) {
+            $nomeArquivo = "network-diagnostics_${data}_$contador.txt"
+            $caminho = Join-Path -Path $pastaRelatorios -ChildPath $nomeArquivo
+            $contador++
+        }
+
+        # Cabeçalho do relatório
+
+        $conteudo = @(
+            "IT-Ops-Toolkit | Network Troubleshooter v0.5"
+            "Data: $(Get-Date -Format 'dd/MM/yyyy HH:mm:ss')"
+            ""
+            "===== TESTES INICIAIS ====="
+        )
+
+        # Resultados dos testes iniciais
+
+        foreach ($teste in $resultados.Keys) {
+            $valor = $resultados[$teste]
+
+            if ($null -eq $valor) {
+                $conteudo += "[$teste] Não realizado"
+            }
+            elseif ($valor) {
+                $conteudo += "[$teste] Sucesso"
+            }
+            else {
+                $conteudo += "[$teste] Falha no teste"
+            }
+        }
+
+        # Estados das correções
+
+        $conteudo += ""
+        $conteudo += "===== CORREÇÕES ====="
+
+        foreach ($correcao in $correcoes.Keys) {
+            $estado = $correcoes[$correcao].Estado
+            $conteudo += "[$correcao] $estado"
+        }
+
+        # Reteste DNS
+
+        if ($null -ne $correcoes.DNS.Reteste) {
+            $conteudo += ""
+            $conteudo += "===== RETESTE DNS ====="
+
+            if ($correcoes.DNS.Reteste) {
+                $conteudo += "Resolução bem-sucedida."
+            }
+            else {
+                $conteudo += "Falha na resolução."
+            }
+        }
+
+        # Reteste DHCP
+
+        if ($null -ne $correcoes.DHCP.Reteste) {
+            $conteudo += ""
+            $conteudo += "===== RETESTE DHCP ====="
+
+            $reteste = $correcoes.DHCP.Reteste
+
+            foreach ($teste in @("IPv4", "APIPA", "Gateway", "ICMP")) {
+                $valor = $reteste[$teste]
+
+                if ($null -eq $valor) {
+                    $conteudo += "[$teste] Não realizado"
+                }
+                elseif ($valor) {
+                    $conteudo += "[$teste] Sim"
+                }
+                else {
+                    $conteudo += "[$teste] Não"
+                }
+            }
+        }
+
+        # Conclusão
+
+        $conteudo += ""
+        $conteudo += "===== CONCLUSÃO ====="
+
+        if ($resultados.Values -notcontains $false -and
+            $resultados.Values -notcontains $null) {
+
+            $conteudo += "Nenhuma falha identificada nos testes iniciais."
+        }
+        else {
+            $conteudo += "Foram identificadas falhas ou limitações nos testes iniciais."
+            $conteudo += "Consulte os resultados e retestes apresentados."
+        }
+
+        # Gravação do relatório
+
+        New-Item -Path $caminho -ItemType File -ErrorAction Stop | Out-Null
+
+        Set-Content -LiteralPath $caminho -Value $conteudo -Encoding UTF8 -ErrorAction Stop
+
+        Write-Host "[Relatório] Salvo com sucesso." -ForegroundColor Green
+        Write-Host "Arquivo: $caminho"
+    }
+    catch {
+        Write-Host "[Relatório] Falha ao gerar o relatório." -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Yellow
     }
 }
 
-# Execução do diagnóstico
+# Fluxo principal de diagnóstico
 
-Get-NetworkDiagnosis -gateway $gateway -gatewayTest $gatewayTest -externa $externa -dnsTest $dnsTest -resultado $resultado
+function Invoke-NetworkDiagnostics {
+    param ([switch]$SemCorrecoes)
 
-# Acionamento do troubleshooting
 
-if ($gatewayTest -and -not $externa -and -not $resultado.TcpTestSucceeded) {
-    Invoke-ExternalTroubleshooting -ipExterno $ipExterno
-}
+    $destino = "google.com"
+    $porta = 443
+    $ipExterno = "1.1.1.1"
 
-if (-not $resultado.TcpTestSucceeded -and $dnsTest) {
-    Invoke-TcpTroubleshooting -porta $porta
-}
+    Write-Section "DIAGNÓSTICO DE REDE"
 
-if (-not $dnsTest) {
-    $dnsAlternativo = Invoke-DnsTroubleshooting -destino $destino
-
-    if ($dnsAlternativo["8.8.8.8"] -or $dnsAlternativo["1.1.1.1"]) {
-        Invoke-DnsCorrection -destino $destino
+    if ($SemCorrecoes) {
+        Write-Host "Modo: sem correções" -ForegroundColor Cyan
     }
     else {
-        Write-Host "[DNS] Correção automática não recomendada neste cenário." -ForegroundColor Yellow
+        Write-Host "Modo: completo (correções mediante autorização)" -ForegroundColor Cyan
     }
-}
 
-if (-not $gateway -or -not $gatewayTest) {
-    $interfacesAfetadas = @(Invoke-GatewayTroubleshooting -gateway $gateway)
+    Write-Host "Destino TCP: ${destino}:$porta | ICMP externo: $ipExterno"
+    Write-Section "TESTES INICIAIS"
+    Write-Host "Executando testes de conectividade..."
+    Write-Host ""
 
-    if ($interfacesAfetadas.Count -gt 0) {
-        Invoke-DhcpCorrection -adaptador $interfacesAfetadas
+    $resultado = Test-NetConnection -ComputerName $destino -Port $porta
+    $config = Get-NetIPConfiguration
+    $gateway = $config.IPv4DefaultGateway.NextHop
+    $gatewayTest = $null
+    $externa = Test-Connection -ComputerName $ipExterno -Count 2 -Quiet
+
+    # Testes iniciais
+
+    if ($resultado.TcpTestSucceeded) {
+        Write-Host "[TCP] Conexão estabelecida." -ForegroundColor Green
     }
     else {
-        Write-Host "[DHCP] Correção automática não recomendada neste cenário." -ForegroundColor Yellow
+        Write-Host "[TCP] Conexão não estabelecida." -ForegroundColor Red
+    }
+
+    if ($gateway) {
+        Write-Host "[Gateway] Configurado." -ForegroundColor Green
+        $gatewayTest = Test-Connection $gateway -Count 2 -Quiet
+
+        if ($gatewayTest) {
+            Write-Host "[Gateway] Respondeu ao ICMP." -ForegroundColor Green
+        }
+        else {
+            Write-Host "[Gateway] Não respondeu ao ICMP." -ForegroundColor Red
+        }
+    }
+    else {
+        Write-Host "[Gateway] Não configurado." -ForegroundColor Red
+    }
+
+    if ($externa) {
+        Write-Host "[ICMP externo] Respondeu ao ICMP." -ForegroundColor Green
+    }
+    else {
+        Write-Host "[ICMP externo] Não respondeu ao ICMP." -ForegroundColor Red
+    }
+
+    try {
+        Resolve-DnsName -Name $destino -Type A -ErrorAction Stop | Out-Null
+        Write-Host "[DNS] Resolução bem-sucedida." -ForegroundColor Green
+        $dnsTest = $true
+    }
+    catch {
+        Write-Host "[DNS] Falha na resolução." -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Yellow
+        $dnsTest = $false
+    }
+
+    $resultados = [ordered]@{
+        TCP     = $resultado.TcpTestSucceeded
+        Gateway = $gatewayTest
+        ICMP    = $externa
+        DNS     = $dnsTest
+    }
+    $correcoes = [ordered]@{
+        DNS  = @{
+            Estado  = "Não acionada"
+            Reteste = $null
+        }
+        DHCP = @{
+            Estado  = "Não acionada"
+            Reteste = $null
+        }
+    }
+
+    # Execução do diagnóstico
+
+    Get-NetworkDiagnosis -gateway $gateway -gatewayTest $gatewayTest -externa $externa -dnsTest $dnsTest -resultado $resultado
+
+    # Acionamento do troubleshooting
+
+    if ($gatewayTest -and -not $externa -and -not $resultado.TcpTestSucceeded) {
+        Invoke-ExternalTroubleshooting -ipExterno $ipExterno
+    }
+
+    if (-not $resultado.TcpTestSucceeded -and $dnsTest) {
+        Invoke-TcpTroubleshooting -porta $porta
+    }
+
+    if (-not $dnsTest) {
+        $dnsAlternativo = Invoke-DnsTroubleshooting -destino $destino
+
+        if ($dnsAlternativo["8.8.8.8"] -or $dnsAlternativo["1.1.1.1"]) {
+            if (-not $SemCorrecoes) {
+                $correcoes.DNS = Invoke-DnsCorrection -destino $destino
+            }
+            else {
+                Write-Host "[DNS] Correção desabilitada pelo modo de diagnóstico." -ForegroundColor Yellow
+                $correcoes.DNS.Estado = "Desabilitada pelo modo de diagnóstico"
+            }
+        }
+        else {
+            Write-Host "[DNS] Correção automática não recomendada neste cenário." -ForegroundColor Yellow
+            $correcoes.DNS.Estado = "Não recomendada"
+        }
+    }
+
+    if (-not $gateway -or -not $gatewayTest) {
+        $interfacesAfetadas = @(Invoke-GatewayTroubleshooting -gateway $gateway)
+
+        if ($interfacesAfetadas.Count -gt 0) {
+            if (-not $SemCorrecoes) {
+                $correcoes.DHCP = Invoke-DhcpCorrection -adaptador $interfacesAfetadas
+            }
+            else {
+                Write-Host "[DHCP] Correção desabilitada pelo modo de diagnóstico." -ForegroundColor Yellow
+                $correcoes.DHCP.Estado = "Desabilitada pelo modo de diagnóstico"
+            }
+        }
+        else {
+            Write-Host "[DHCP] Correção automática não recomendada neste cenário." -ForegroundColor Yellow
+            $correcoes.DHCP.Estado = "Não recomendada"
+        }
+    }
+    Show-NetworkSummary -resultados $resultados -correcoes $correcoes
+
+    $resposta = Read-Host "`nDeseja salvar o relatório? (S/N)"
+
+    if ($resposta.Trim() -in @("S", "Sim")) {
+        Export-NetworkReport -resultados $resultados -correcoes $correcoes
+    }
+    else {
+        Write-Host "[Relatório] Exportação cancelada." -ForegroundColor Gray
     }
 }
+
+function Show-NetworkSummary {
+    param ($resultados, $correcoes)
+
+    Write-Section "RESUMO FINAL DO DIAGNÓSTICO"
+
+    Write-Host "`n[Testes iniciais]"
+
+    foreach ($teste in $resultados.Keys) {
+        $valor = $resultados[$teste]
+
+        if ($null -eq $valor) {
+            Write-Host "[$teste] Não realizado" -ForegroundColor Yellow
+        }
+        elseif ($valor) {
+            Write-Host "[$teste] Sucesso" -ForegroundColor Green
+        }
+        else {
+            Write-Host "[$teste] Falha no teste" -ForegroundColor Red
+        }
+    }
+    Write-Host "`n[Correções]"
+
+    foreach ($correcao in $correcoes.Keys) {
+        $estado = $correcoes[$correcao].Estado
+
+        switch ($estado) {
+            "Executada com sucesso" {
+                $cor = "Green"
+            }
+            "Falha na execução" {
+                $cor = "Red"
+            }
+            "Não acionada" {
+                $cor = "Gray"
+            }
+            default {
+                $cor = "Yellow"
+            }
+        }
+
+        Write-Host "[$correcao] $estado" -ForegroundColor $cor
+    }
+    if ($null -ne $correcoes.DNS.Reteste) {
+        Write-Host "`n[Reteste DNS]"
+
+        if ($correcoes.DNS.Reteste) {
+            Write-Host "Resolução bem-sucedida." -ForegroundColor Green
+        }
+        else {
+            Write-Host "Falha na resolução." -ForegroundColor Red
+        }
+    }
+
+    if ($null -ne $correcoes.DHCP.Reteste) {
+        Write-Host "`n[Reteste DHCP]"
+
+        $reteste = $correcoes.DHCP.Reteste
+
+        foreach ($teste in @("IPv4", "APIPA", "Gateway", "ICMP")) {
+            $valor = $reteste[$teste]
+
+            if ($null -eq $valor) {
+                Write-Host "[$teste] Não realizado" -ForegroundColor Gray
+            }
+            elseif ($valor) {
+                Write-Host "[$teste] Sim"
+            }
+            else {
+                Write-Host "[$teste] Não"
+            }
+        }
+    }
+    Write-Host "`n[Conclusão]"
+
+    if ($resultados.Values -notcontains $false -and
+        $resultados.Values -notcontains $null) {
+
+        Write-Host "Nenhuma falha identificada nos testes iniciais." -ForegroundColor Green
+    }
+    else {
+        Write-Host "Foram identificadas falhas ou limitações nos testes iniciais." -ForegroundColor Yellow
+        Write-Host "Consulte os resultados, recomendações e retestes apresentados."
+    }
+}
+
+# Menu principal
+
+do {
+    Clear-Host
+
+    Write-Host ("=" * 56) -ForegroundColor Cyan
+    Write-Host "                    IT-OPS-TOOLKIT" -ForegroundColor Cyan
+    Write-Host "           Network Troubleshooter | v0.5"
+    Write-Host ("=" * 56) -ForegroundColor Cyan
+
+    Write-Host ""
+    Write-Host "[1] Executar diagnóstico completo"
+    Write-Host "[2] Executar diagnóstico sem correções"
+    Write-Host "[3] Sobre a ferramenta"
+    Write-Host "[0] Sair"
+
+    $opcao = Read-Host "`nEscolha uma opção"
+
+    switch ($opcao) {
+        "1" {
+            Invoke-NetworkDiagnostics
+        }
+        "2" {
+            Invoke-NetworkDiagnostics -SemCorrecoes
+        }
+        "3" {
+            Write-Section "SOBRE A FERRAMENTA"
+            Write-Host "Ferramenta de diagnóstico e troubleshooting de rede."
+            Write-Host "Compatível com Windows PowerShell 5.1."
+            Write-Host "Nenhuma correção é executada sem autorização."
+        }
+        "0" {
+            Write-Host "Encerrando a ferramenta..."
+        }
+        default {
+            Write-Host "Opção inválida." -ForegroundColor Red
+        }
+    }
+
+    if ($opcao -ne "0") {
+        Write-Host "`nPressione Enter para retornar ao menu... " -NoNewline
+        Read-Host | Out-Null
+    }
+
+} while ($opcao -ne "0")
