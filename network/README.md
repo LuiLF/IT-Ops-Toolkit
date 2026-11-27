@@ -1,4 +1,3 @@
-
 # Network
 
 Módulo voltado ao diagnóstico e troubleshooting de redes em ambientes Windows.
@@ -29,9 +28,20 @@ Automatizar testes de conectividade, identificar possíveis problemas de rede e 
 - TCP: teste de conectividade com um destino alternativo.
 - Recomendações contextualizadas de acordo com os resultados obtidos.
 
+### Correções automatizadas
+
+- Limpeza do cache DNS.
+- Renovação direcionada do DHCP.
+- Identificação de interfaces elegíveis para renovação DHCP.
+- Seleção de adaptador em cenários com múltiplas interfaces elegíveis.
+- Acionamento contextualizado das correções.
+- Autorização explícita do usuário antes da execução.
+- Avisos sobre possíveis impactos na conectividade.
+- Tratamento de erros durante as operações.
+- Retestes após a execução das correções.
+
 ## Funcionalidades planejadas
 
-- Correções automatizadas mediante autorização.
 - Interface de interação com o usuário.
 - Geração de relatórios de diagnóstico.
 - Suporte aprimorado a múltiplas interfaces de rede.
@@ -50,13 +60,23 @@ A partir da raiz do repositório:
 - Windows
 - Windows PowerShell 5.1
 
+## Segurança das operações
+
+- Nenhuma correção é executada sem autorização do usuário.
+- As correções são oferecidas de acordo com os resultados do troubleshooting.
+- A renovação DHCP é direcionada ao adaptador selecionado.
+- Não são realizadas alterações permanentes nos servidores DNS ou nas regras de firewall.
+
 ## Validação
 
 - Testes de conectividade realizados em ambiente Windows.
 - Validação de 24 combinações simuladas de resultados para a interpretação automatizada dos diagnósticos.
 - Testes de acionamento das funções de troubleshooting.
 - Verificação do comportamento em condições normais de conectividade.
-- Testes realizados sem alterações nas configurações de rede do computador.
+- Testes de autorização e cancelamento das correções.
+- Execução real da limpeza do cache DNS e da renovação DHCP.
+- Validação do acionamento contextualizado das correções mediante simulações.
+- Verificação dos resultados dos retestes após as correções.
 
 ## Limitações conhecidas
 
@@ -64,12 +84,14 @@ A partir da raiz do repositório:
 - A ausência de resposta ICMP não indica necessariamente uma falha de conectividade.
 - O cache DNS pode influenciar os resultados das consultas.
 - Ambientes com múltiplos gateways e interfaces ainda necessitam de tratamento aprimorado.
+- A seleção entre múltiplos adaptadores elegíveis ainda necessita de validação.
+- A renovação DHCP pode interromper temporariamente a conectividade.
 - As simulações não substituem a validação em cenários reais de falha.
 
 ## Status
 
-**Versão de desenvolvimento: v0.3**
+**Versão de desenvolvimento: v0.4**
 
-Troubleshooting assistido implementado.
+Troubleshooting assistido e correções automatizadas mediante autorização implementados.
 
-Próxima etapa: correções automatizadas mediante autorização do usuário.
+Próxima etapa: interface de interação com o usuário e geração de relatórios.
