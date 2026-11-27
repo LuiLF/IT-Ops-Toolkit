@@ -1,5 +1,4 @@
-﻿
-$destino = "google.com"
+﻿$destino = "google.com"
 $porta = 443
 $ipExterno = "1.1.1.1"
 
@@ -162,12 +161,15 @@ function Invoke-DnsTroubleshooting {
     }
 
     Write-Host "[Recomendação] Consulte as políticas de rede antes de alterar servidores DNS."
+    return $resultadosDns
 }
 
 # Troubleshooting Gateway
 
 function Invoke-GatewayTroubleshooting {
     param ($gateway)
+
+    $interfacesAfetadas = @()
 
     Write-Host "`n===== TROUBLESHOOTING GATEWAY =====" -ForegroundColor Cyan
 
@@ -191,6 +193,14 @@ function Invoke-GatewayTroubleshooting {
         if ($apipa) {
             Write-Host "[APIPA] Possível falha na obtenção de endereço via DHCP." -ForegroundColor Yellow
             Write-Host "[Recomendação] Verifique a conexão física, a configuração do adaptador e a disponibilidade do DHCP."
+
+            foreach ($endereco in $apipa) {
+                $interfaceDhcp = Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex $endereco.InterfaceIndex -ErrorAction SilentlyContinue
+
+                if ($interfaceDhcp.Dhcp -eq "Enabled" -and $interfaceDhcp.ConnectionState -eq "Connected" -and $interfaceDhcp.InterfaceIndex -notin $interfacesAfetadas.InterfaceIndex) {
+                    $interfacesAfetadas += $interfaceDhcp
+                }
+            }
         }
         else {
             Write-Host "[APIPA] Nenhum endereço APIPA identificado." -ForegroundColor Green
@@ -221,6 +231,8 @@ function Invoke-GatewayTroubleshooting {
             Write-Host "[Recomendação] Verifique novamente a comunicação com o gateway."
         }
     }
+
+    return $interfacesAfetadas
 }
 
 # Troubleshooting externo
@@ -256,19 +268,163 @@ function Invoke-TcpTroubleshooting {
     }
 }
 
+# Correção DNS
+
+function Invoke-DnsCorrection {
+    param ($destino)
+
+    Write-Host "`n===== CORREÇÃO DNS =====" -ForegroundColor Cyan
+
+    Write-Host "A limpeza remove os registros DNS armazenados localmente." -ForegroundColor Yellow
+    $resposta = Read-Host "Deseja limpar o cache DNS? (S/N)"
+
+    if ($resposta.Trim() -in @("S", "Sim")) {
+        Write-Host "[DNS] Limpando cache do DNS" -ForegroundColor Yellow
+
+        try {
+            Clear-DnsClientCache -ErrorAction Stop
+            Write-Host "[DNS] Cache limpo com sucesso." -ForegroundColor Green
+        }
+        catch {
+            Write-Host "[DNS] Falha na limpeza do cache." -ForegroundColor Red
+            Write-Host $_.Exception.Message -ForegroundColor Yellow
+            return
+        }
+        
+        try {
+            Resolve-DnsName -Name $destino -Type A -ErrorAction Stop | Out-Null
+            Write-Host "[DNS] Resolução DNS bem-sucedida após a limpeza" -ForegroundColor Green
+        }
+        catch {
+            Write-Host "[DNS] Falha na resolução DNS." -ForegroundColor Red
+            Write-Host $_.Exception.Message -ForegroundColor Yellow
+        }
+    }
+    else {
+        Write-Host "[DNS] Limpeza cancelada." -ForegroundColor Yellow
+    }
+}
+
+# Verificação de privilégios (reservada para futuras correções)
+
+function Test-Administrator {
+    $identidade = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $usuario = [Security.Principal.WindowsPrincipal]::new($identidade)
+
+    return $usuario.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+# Correção DHCP
+
+function Invoke-DhcpCorrection {
+    param ($adaptador)
+
+    $adaptador = @($adaptador | Where-Object { $null -ne $_ })
+
+    if ($adaptador.Count -eq 0) {
+        Write-Host "Nenhum adaptador elegível foi encontrado."
+        return
+    }
+    elseif ($adaptador.Count -eq 1) {
+        Write-Host "Adaptador encontrado: $($adaptador.InterfaceAlias)"
+        $selecionado = $adaptador[0]
+    }
+    else {
+        Write-Host "Múltiplos adaptadores elegíveis encontrados."
+        $adaptador | Format-Table | Out-Host
+
+        for ($i = 0; $i -lt $adaptador.Count; $i++) {
+            Write-Host "[$i] $($adaptador[$i].InterfaceAlias)"
+        }
+        $indice = Read-Host "Escolha um adaptador (0 a $($adaptador.Count - 1))"
+        $numero = 0
+        $valido = [int]::TryParse($indice, [ref]$numero)
+
+        if ($numero -lt $adaptador.Count -and $numero -gt -1 -and $valido) {
+            $selecionado = $adaptador[$numero]
+        }
+        else {
+            Write-Host "Seleção inválida." -ForegroundColor Red
+            return
+        }
+    }
+    Write-Host "Adaptador selecionado: $($selecionado.InterfaceAlias)"
+
+    Write-Host "A conexão poderá ser temporariamente interrompida." -ForegroundColor Yellow
+
+    $resposta = Read-Host "Deseja renovar o DHCP de $($selecionado.InterfaceAlias)? (S/N)"
+
+    if ($resposta.Trim() -in @("S", "Sim")) {
+        if ($selecionado.InterfaceAlias -match '[*?]') {
+            Write-Host "[DHCP] Nome de adaptador incompatível com renovação direcionada." -ForegroundColor Red
+            return
+        }
+
+        ipconfig /renew "$($selecionado.InterfaceAlias)" | Out-Host
+
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "[DHCP] Renovação bem-sucedida." -ForegroundColor Green
+        }
+        else {
+            Write-Host "[DHCP] Falha na renovação. Código de saída: $LASTEXITCODE" -ForegroundColor Red
+            return
+        }
+    }
+    else {
+        Write-Host "[DHCP] Renovação cancelada." -ForegroundColor Yellow
+        return
+    }
+
+    try {
+        $novaConfig = Get-NetIPConfiguration -InterfaceIndex $selecionado.InterfaceIndex -ErrorAction Stop
+    }
+    catch {
+        Write-Host "[DHCP] Não foi possível consultar a interface após a renovação." -ForegroundColor Red
+        Write-Host $_.Exception.Message -ForegroundColor Yellow
+        return
+    }
+    $novoIp = $novaConfig.IPv4Address.IPAddress
+    $novoGateway = $novaConfig.IPv4DefaultGateway.NextHop
+
+    Write-Host "`n===== RETESTE DHCP =====" -ForegroundColor Cyan
+
+    if (-not $novoIp) {
+        Write-Host "[IPv4] Nenhum endereço IPv4 encontrado." -ForegroundColor Red
+        return
+    }
+
+    Write-Host "[IPv4] Endereço atual: $novoIp"
+
+    if (@($novoIp) -like "169.254.*") {
+        Write-Host "[APIPA] Possível falha na obtenção de endereço via DHCP." -ForegroundColor Yellow
+        return
+    }
+    else {
+        Write-Host "[APIPA] Nenhum endereço APIPA identificado." -ForegroundColor Green
+    }
+
+    if ($novoGateway) {
+        Write-Host "[Gateway] Configurado" -ForegroundColor Green
+
+        $novoGatewayTest = Test-Connection -ComputerName $novoGateway -Count 2 -Quiet
+
+        if ($novoGatewayTest) {
+            Write-Host "[Gateway] Respondeu ao ICMP" -ForegroundColor Green
+        }
+        else {
+            Write-Host "[Gateway] Não respondeu ao ICMP" -ForegroundColor Yellow
+        }
+    }
+    else {
+        Write-Host "[Gateway] Não configurado" -ForegroundColor Yellow
+    }
+}
+
 # Execução do diagnóstico
 
 Get-NetworkDiagnosis -gateway $gateway -gatewayTest $gatewayTest -externa $externa -dnsTest $dnsTest -resultado $resultado
 
 # Acionamento do troubleshooting
-
-if (-not $dnsTest) {
-    Invoke-DnsTroubleshooting -destino $destino
-}
-
-if (-not $gateway -or -not $gatewayTest) {
-    Invoke-GatewayTroubleshooting -gateway $gateway
-}
 
 if ($gatewayTest -and -not $externa -and -not $resultado.TcpTestSucceeded) {
     Invoke-ExternalTroubleshooting -ipExterno $ipExterno
@@ -276,4 +432,26 @@ if ($gatewayTest -and -not $externa -and -not $resultado.TcpTestSucceeded) {
 
 if (-not $resultado.TcpTestSucceeded -and $dnsTest) {
     Invoke-TcpTroubleshooting -porta $porta
+}
+
+if (-not $dnsTest) {
+    $dnsAlternativo = Invoke-DnsTroubleshooting -destino $destino
+
+    if ($dnsAlternativo["8.8.8.8"] -or $dnsAlternativo["1.1.1.1"]) {
+        Invoke-DnsCorrection -destino $destino
+    }
+    else {
+        Write-Host "[DNS] Correção automática não recomendada neste cenário." -ForegroundColor Yellow
+    }
+}
+
+if (-not $gateway -or -not $gatewayTest) {
+    $interfacesAfetadas = @(Invoke-GatewayTroubleshooting -gateway $gateway)
+
+    if ($interfacesAfetadas.Count -gt 0) {
+        Invoke-DhcpCorrection -adaptador $interfacesAfetadas
+    }
+    else {
+        Write-Host "[DHCP] Correção automática não recomendada neste cenário." -ForegroundColor Yellow
+    }
 }
