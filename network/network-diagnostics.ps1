@@ -1,7 +1,14 @@
 ﻿# Diagnóstico de rede
+# Módulo Network do IT-Ops-Toolkit, para Windows PowerShell 5.1.
+# Fluxo: testes iniciais, interpretação, troubleshooting, correções autorizadas,
+# retestes, resumo e exportação opcional.
+# Nos testes de conectividade, $true indica sucesso, $false indica falha
+# e $null indica resultado indeterminado; testes não aplicáveis são tratados pelo estado da rota.
 
-# ===== 01 — Utilitários =====
+# ---------------------- Utilitários ----------------------
 
+# Padroniza a apresentação dos títulos no terminal.
+# Recebe o título da seção; não altera os dados do diagnóstico.
 function Write-Section {
     param ([string]$titulo)
 
@@ -11,7 +18,9 @@ function Write-Section {
     Write-Host ("-" * 56) -ForegroundColor Cyan
 }
 
-# Registra erros na lista da execução atual, sem interromper o diagnóstico.
+# Exibe a etapa e o detalhe do erro sem interromper o diagnóstico.
+# Quando existe uma lista $errosDiagnostico no escopo da chamada, registra nela
+# a mensagem para inclusão posterior no relatório.
 function Write-DiagnosticError {
     param ($etapa, $detalhe)
     $mensagem = "[$etapa] $detalhe"
@@ -19,6 +28,8 @@ function Write-DiagnosticError {
     if ($null -ne $errosDiagnostico) { $errosDiagnostico.Add($mensagem) }
 }
 
+# Consulta se a identidade da sessão atual possui o papel de administrador.
+# Retorna um booleano; não solicita nem realiza elevação de privilégios.
 function Test-Administrator {
     $identidade = [Security.Principal.WindowsIdentity]::GetCurrent()
     $usuario = [Security.Principal.WindowsPrincipal]::new($identidade)
@@ -26,12 +37,15 @@ function Test-Administrator {
     return $usuario.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
-# ===== 02 — Testes de conectividade =====
+# ---------------- Testes de conectividade ----------------
 
-# Distingue falha DNS conhecida de erro de execução indeterminado.
+# Consulta registros IPv4 (A) do destino, usando o DNS padrão ou um servidor informado.
+# Retorna $true em caso de sucesso, $false para erros DNS reconhecidos e $null
+# para outros erros de execução. Registra o erro para permitir investigação.
 function Test-DnsResolution {
     param ($destino, $servidor)
     try {
+        # Splatting: monta os parâmetros em uma tabela e adiciona Server apenas se informado.
         $parametros = @{ Name = $destino; Type = 'A'; ErrorAction = 'Stop' }
         if ($servidor) { $parametros.Server = $servidor }
         Resolve-DnsName @parametros | Out-Null
@@ -39,12 +53,15 @@ function Test-DnsResolution {
     }
     catch {
         Write-DiagnosticError "DNS $destino $servidor" $_.Exception.Message
+        # Isola o identificador do erro para diferenciar falhas DNS reconhecidas de exceções genéricas.
         $codigo = ($_.FullyQualifiedErrorId -split ',')[0]
         if ($codigo -in @('DNS_ERROR_RCODE_NAME_ERROR', 'DNS_ERROR_RCODE_SERVER_FAILURE', 'DNS_ERROR_RCODE_REFUSED', 'DNS_INFO_NO_RECORDS', 'DNS_ERROR_RCODE_FORMAT_ERROR', 'DNS_ERROR_RCODE_NOT_IMPLEMENTED', 'ERROR_TIMEOUT', 'DNS_ERROR_NO_DNS_SERVERS', 'DNS_ERROR_RECORD_DOES_NOT_EXIST')) { return $false }
         return $null
     }
 }
 
+# Envia duas solicitações ICMP ao destino e retorna o booleano de Test-Connection.
+# Uma resposta negativa é diferente de uma exceção ou resultado inesperado ($null).
 function Test-DiagnosticIcmp {
     param ($destino)
     try {
@@ -56,6 +73,9 @@ function Test-DiagnosticIcmp {
     return $null
 }
 
+# Testa a conexão TCP com o destino e a porta informados.
+# Preserva o objeto de Test-NetConnection; em caso indeterminado, devolve um
+# objeto com TcpTestSucceeded = $null para manter o mesmo acesso à propriedade.
 function Test-DiagnosticTcp {
     param ($destino, $porta)
     try {
@@ -67,12 +87,15 @@ function Test-DiagnosticTcp {
     return [pscustomobject]@{ TcpTestSucceeded = $null }
 }
 
-# ===== 03 — Análise dos resultados =====
+# ---------------- Análise dos resultados -----------------
 
-# Seleciona a rota padrão de menor métrica total, opcionalmente por interface.
+# Consulta as rotas IPv4 ativas e seleciona a rota padrão de menor soma
+# de métricas de rota e interface. InterfaceIndex é opcional: se informado,
+# a seleção fica restrita àquela interface. Sem rota correspondente, retorna vazio.
 function Get-PreferredDefaultRoute {
     param ([int]$InterfaceIndex)
 
+    # Verifica se o parâmetro foi fornecido, em vez de interpretar seu valor padrão como filtro.
     $filtrarInterface = $PSBoundParameters.ContainsKey('InterfaceIndex')
 
     Get-NetRoute -AddressFamily IPv4 -PolicyStore ActiveStore -ErrorAction Stop |
@@ -82,6 +105,8 @@ function Get-PreferredDefaultRoute {
     Select-Object -First 1
 }
 
+# Classifica o próximo salto: endereço de gateway convencional, 0.0.0.0
+# (on-link) ou ausência de gateway/rota. Erros de consulta são tratados pelo chamador.
 function Get-DefaultRouteState {
     param ($gateway)
 
@@ -96,6 +121,8 @@ function Get-DefaultRouteState {
     }
 }
 
+# Verifica se os testes iniciais permitem concluir que nenhuma falha foi identificada.
+# Em rota on-link, a resposta ICMP do gateway não é exigida. Não considera os retestes.
 function Test-InitialResults {
     param ($resultados, $estadoRota)
 
@@ -106,11 +133,15 @@ function Test-InitialResults {
         ($estadoRota -eq "Convencional" -and $resultados.Gateway -eq $true)))
 }
 
+# Interpreta a combinação dos resultados e apresenta possíveis causas de falha.
+# Não executa correções nem confirma a causa raiz; quando há estado indeterminado,
+# limita a interpretação para evitar conclusões sem evidência.
 function Get-NetworkDiagnosis {
     param ($gateway, $gatewayTest, $externa, $dnsTest, $resultado, $estadoRota = (Get-DefaultRouteState -gateway $gateway))
 
     Write-Section "INTERPRETAÇÃO DOS RESULTADOS"
 
+    # Não confundir ausência de resultado com falha: a interpretação fica parcial.
     if ($estadoRota -eq "Indeterminada" -or $null -eq $externa -or $null -eq $dnsTest -or $null -eq $resultado.TcpTestSucceeded -or ($estadoRota -eq "Convencional" -and $null -eq $gatewayTest)) {
         Write-Host "Diagnóstico parcial: há testes indeterminados. Consulte os resultados individuais." -ForegroundColor Yellow
         return
@@ -178,8 +209,11 @@ function Get-NetworkDiagnosis {
     }
 }
 
-# ===== 04 — Troubleshooting =====
+# -------------------- Troubleshooting --------------------
 
+# Exibe os servidores DNS configurados e compara consultas com Google e Cloudflare.
+# Retorna um mapa de resultados por servidor, usado na decisão sobre a limpeza
+# do cache. As consultas alternativas não alteram a configuração DNS do sistema.
 function Invoke-DnsTroubleshooting {
     param ($destino)
 
@@ -219,6 +253,9 @@ function Invoke-DnsTroubleshooting {
     return $resultadosDns
 }
 
+# Investiga ausência de rota e endereçamento APIPA ou, em rota convencional,
+# a comunicação com o gateway pela tabela ARP da interface correspondente.
+# Retorna interfaces elegíveis à renovação DHCP encontradas no cenário APIPA.
 function Invoke-GatewayTroubleshooting {
     param ($gateway, $ifIndex, $estadoRota = (Get-DefaultRouteState -gateway $gateway))
 
@@ -246,6 +283,7 @@ function Invoke-GatewayTroubleshooting {
             Where-Object DestinationPrefix -eq "0.0.0.0/0" |
             Format-Table | Out-Host
 
+            # Endereços 169.254.x.x são um indício de que a interface não obteve uma configuração DHCP utilizável.
             $apipa = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction Stop |
             Where-Object IPAddress -like "169.254.*"
 
@@ -253,6 +291,7 @@ function Invoke-GatewayTroubleshooting {
                 Write-Host "[APIPA] Possível falha na obtenção de endereço via DHCP." -ForegroundColor Yellow
                 Write-Host "[Recomendação] Verifique a conexão física, a configuração do adaptador e a disponibilidade do DHCP." -ForegroundColor Gray
 
+                # Somente interfaces conectadas, com DHCP habilitado e ainda não incluídas são elegíveis.
                 foreach ($endereco in $apipa) {
                     $interfaceDhcp = Get-NetIPInterface -AddressFamily IPv4 -InterfaceIndex $endereco.InterfaceIndex -ErrorAction Stop
 
@@ -270,6 +309,7 @@ function Invoke-GatewayTroubleshooting {
         else {
             Write-Host "`n[Tabela ARP]"
 
+            # Restringe a consulta ARP ao IP do gateway e à interface da rota selecionada.
             $neighbor = Get-NetNeighbor -AddressFamily IPv4 -ErrorAction Stop | Where-Object { $_.IPAddress -eq $gateway -and $_.InterfaceIndex -eq $ifIndex }
 
             $neighbor | Format-Table | Out-Host
@@ -299,6 +339,8 @@ function Invoke-GatewayTroubleshooting {
     return $interfacesAfetadas
 }
 
+# Rastreia o caminho até o IP externo com tracert e apresenta recomendações.
+# Limita a quantidade de saltos e o tempo de espera; verifica o código de saída.
 function Invoke-ExternalTroubleshooting {
     param ($ipExterno)
 
@@ -307,6 +349,7 @@ function Invoke-ExternalTroubleshooting {
     Write-Host "`n[Rastreamento de rota]"
     try {
         $comando = Get-Command tracert.exe -CommandType Application -ErrorAction Stop
+        # Executa sem resolução de nomes, com até 15 saltos e espera de 1000 ms por resposta.
         & $comando.Source -d -h 15 -w 1000 $ipExterno | Out-Host
         $codigo = $LASTEXITCODE
         if ($codigo -ne 0) { Write-DiagnosticError 'tracert' "Código de saída: $codigo" }
@@ -317,6 +360,8 @@ function Invoke-ExternalTroubleshooting {
     Write-Host "[Recomendação] A ausência de resposta em um salto não indica necessariamente uma falha." -ForegroundColor Gray
 }
 
+# Repete o teste TCP na mesma porta usando um destino alternativo.
+# Ajuda a diferenciar uma possível restrição ao destino original de uma falha mais ampla.
 function Invoke-TcpTroubleshooting {
     param ($porta)
 
@@ -335,8 +380,11 @@ function Invoke-TcpTroubleshooting {
     }
 }
 
-# ===== 05 — Correções =====
+# ----------------------- Correções -----------------------
 
+# Solicita autorização para limpar o cache DNS e repete a consulta após sucesso.
+# Retorna uma tabela com Estado e Reteste; o sucesso da operação não implica
+# que a resolução DNS tenha sido restabelecida.
 function Invoke-DnsCorrection {
     param ($destino)
 
@@ -363,6 +411,7 @@ function Invoke-DnsCorrection {
 
         Write-Section "RETESTE DNS"
 
+        # A operação de limpeza terminou; o reteste avalia a resolução de forma independente.
         $reteste = Test-DnsResolution -destino $destino
         Write-Host "[DNS] Reteste: $(if ($null -eq $reteste) { 'Indeterminado' } elseif ($reteste) { 'Sucesso' } else { 'Falha' })"
         return @{
@@ -379,11 +428,15 @@ function Invoke-DnsCorrection {
     }
 }
 
+# Recebe os adaptadores elegíveis, seleciona um deles e pede autorização.
+# Renova o DHCP somente do adaptador escolhido e verifica IPv4, APIPA, rota e ICMP.
+# Retorna Estado da operação e Reteste, mantendo separados os resultados.
 function Invoke-DhcpCorrection {
     param ($adaptador)
 
     Write-Section "CORREÇÃO DHCP"
 
+    # Normaliza a entrada em uma coleção para tratar zero, um ou vários candidatos.
     $adaptador = @($adaptador | Where-Object { $null -ne $_ })
 
     if ($adaptador.Count -eq 0) {
@@ -403,6 +456,7 @@ function Invoke-DhcpCorrection {
         }
         $indice = Read-Host "Escolha um adaptador (0 a $($adaptador.Count - 1))"
         $numero = 0
+        # Valida a entrada como inteiro antes de utilizar o índice escolhido.
         $valido = [int]::TryParse($indice, [ref]$numero)
 
         if ($numero -lt $adaptador.Count -and $numero -gt -1 -and $valido) {
@@ -420,6 +474,7 @@ function Invoke-DhcpCorrection {
     $resposta = Read-Host "Deseja renovar o DHCP de $($selecionado.InterfaceAlias)? (S/N)"
 
     if ($resposta.Trim() -in @("S", "Sim")) {
+        # Rejeita curingas que poderiam fazer o ipconfig selecionar mais de um adaptador.
         if ($selecionado.InterfaceAlias -match '[*?]') {
             Write-Host "[DHCP] Nome de adaptador incompatível com renovação direcionada." -ForegroundColor Red
             return @{ Estado = "Não executada: adaptador incompatível"; Reteste = $null }
@@ -428,6 +483,7 @@ function Invoke-DhcpCorrection {
         try {
             $comando = Get-Command ipconfig.exe -CommandType Application -ErrorAction Stop
             & $comando.Source /renew "$($selecionado.InterfaceAlias)" | Out-Host
+            # Comandos nativos informam sucesso ou falha pelo código de saída; zero indica sucesso.
             $codigo = $LASTEXITCODE
         }
         catch {
@@ -449,6 +505,7 @@ function Invoke-DhcpCorrection {
     }
 
     try {
+        # A consulta da configuração é feita somente após renovação bem-sucedida e na interface escolhida.
         $novaConfig = Get-NetIPConfiguration -InterfaceIndex $selecionado.InterfaceIndex -ErrorAction Stop
     }
     catch {
@@ -475,6 +532,7 @@ function Invoke-DhcpCorrection {
 
     Write-Host "[IPv4] Endereço atual: $novoIp"
 
+    # A renovação pode retornar sucesso sem obter um IPv4 adequado; APIPA impede os retestes seguintes.
     $reteste.APIPA = [bool](@($novoIp) -like "169.254.*")
 
     if ($reteste.APIPA) {
@@ -525,9 +583,10 @@ function Invoke-DhcpCorrection {
     return @{ Estado = "Executada com sucesso"; Reteste = $reteste }
 }
 
-# ===== 06 — Apresentação e relatórios =====
+# --------------- Apresentação e relatórios ---------------
 
-# Interpretação compartilhada pelo resumo e pelo relatório.
+# Converte o resultado inicial e o estado da rota em texto e cor para apresentação.
+# Compartilhado pelo resumo e pelo relatório para manter a interpretação consistente.
 function Get-InitialTestDisplay {
     param ($teste, $valor, $estadoRota)
 
@@ -542,6 +601,7 @@ function Get-InitialTestDisplay {
     return @{ Texto = "Falha no teste"; Cor = "Red" }
 }
 
+# Converte o reteste DNS em texto e cor, distinguindo sucesso, falha e indeterminação.
 function Get-DnsRetestDisplay {
     param ($valor)
 
@@ -550,6 +610,8 @@ function Get-DnsRetestDisplay {
     return @{ Texto = "Falha na resolução."; Cor = "Red" }
 }
 
+# Converte os indicadores do reteste DHCP em texto e cor.
+# Identifica gateway e ICMP não aplicáveis em rotas on-link.
 function Get-DhcpRetestDisplay {
     param ($teste, $valor, $estadoRota)
 
@@ -561,6 +623,8 @@ function Get-DhcpRetestDisplay {
     return @{ Texto = "Não"; Cor = $null }
 }
 
+# Exibe os resultados iniciais, os estados das correções e os retestes disponíveis.
+# A conclusão se refere aos testes iniciais, mesmo quando uma correção foi realizada.
 function Show-NetworkSummary {
     param ($resultados, $correcoes, [Parameter(Mandatory = $true)][string]$estadoRota)
 
@@ -628,6 +692,9 @@ function Show-NetworkSummary {
     }
 }
 
+# Grava em TXT os resultados, as correções, os retestes e os erros registrados.
+# Usa a pasta reports ao lado do script, independentemente do diretório atual,
+# e evita sobrescrever relatórios com o mesmo nome.
 function Export-NetworkReport {
     param (
         $resultados,
@@ -638,6 +705,7 @@ function Export-NetworkReport {
     )
 
     try {
+        # PSScriptRoot é a pasta do arquivo do script, não o diretório atual do terminal.
         $pastaRelatorios = Join-Path -Path $PSScriptRoot -ChildPath "reports"
 
         # Preparação do diretório
@@ -752,8 +820,11 @@ function Export-NetworkReport {
     }
 }
 
-# ===== 07 — Orquestração do diagnóstico =====
+# -------------- Orquestração do diagnóstico --------------
 
+# Coordena uma execução completa: privilégios, conectividade, rota, interpretação,
+# troubleshooting, correções, resumo e exportação. SemCorrecoes impede operações
+# corretivas, mas mantém os testes, a investigação e a possibilidade de exportação.
 function Invoke-NetworkDiagnostics {
     param ([switch]$SemCorrecoes)
 
@@ -763,6 +834,7 @@ function Invoke-NetworkDiagnostics {
 
     Write-Section "DIAGNÓSTICO DE REDE"
 
+    # Cada execução mantém sua própria lista de erros, compartilhada com as funções chamadas.
     $errosDiagnostico = [System.Collections.Generic.List[string]]::new()
     $administrador = $null
     try { $administrador = Test-Administrator }
@@ -812,6 +884,7 @@ function Invoke-NetworkDiagnostics {
         $interfaceAlias = $rotaPreferencial.InterfaceAlias
     }
 
+    # Uma consulta que falhou é indeterminada; uma consulta bem-sucedida sem rota é ausente.
     $estadoRota = if ($consultaRotaOk) { Get-DefaultRouteState -gateway $gateway } else { "Indeterminada" }
     $gatewayTest = $null
     $externa = Test-DiagnosticIcmp -destino $ipExterno
@@ -866,12 +939,14 @@ function Invoke-NetworkDiagnostics {
     elseif ($dnsTest) { Write-Host "[DNS] Resolução bem-sucedida." -ForegroundColor Green }
     else { Write-Host "[DNS] Falha na resolução." -ForegroundColor Red }
 
+    # Mantém a ordem de apresentação e conserva os valores iniciais, inclusive $null.
     $resultados = [ordered]@{
         TCP     = $resultado.TcpTestSucceeded
         Gateway = $gatewayTest
         ICMP    = $externa
         DNS     = $dnsTest
     }
+    # Registra separadamente a execução de cada correção e o resultado do reteste.
     $correcoes = [ordered]@{
         DNS  = @{
             Estado  = "Não acionada"
@@ -889,6 +964,7 @@ function Invoke-NetworkDiagnostics {
 
     # Acionamento do troubleshooting
 
+    # Investiga o caminho externo quando a rota local permite essa hipótese e TCP e ICMP falharam.
     if (($gatewayTest -or $estadoRota -eq "On-link") -and ($false -eq $externa) -and ($false -eq $resultado.TcpTestSucceeded)) {
         Invoke-ExternalTroubleshooting -ipExterno $ipExterno
     }
@@ -897,6 +973,7 @@ function Invoke-NetworkDiagnostics {
         Invoke-TcpTroubleshooting -porta $porta
     }
 
+    # Só investiga DNS diante de falha explícita; o modo sem correções não impede a investigação.
     if ($false -eq $dnsTest) {
         $dnsAlternativo = Invoke-DnsTroubleshooting -destino $destino
 
@@ -915,6 +992,7 @@ function Invoke-NetworkDiagnostics {
         }
     }
 
+    # A investigação do gateway pode retornar adaptadores elegíveis; a correção depende desse retorno.
     if ($estadoRota -eq "Ausente" -or ($estadoRota -eq "Convencional" -and ($false -eq $gatewayTest))) {
         $interfacesAfetadas = @(Invoke-GatewayTroubleshooting -gateway $gateway -ifIndex $ifIndex -estadoRota $estadoRota)
 
@@ -932,6 +1010,7 @@ function Invoke-NetworkDiagnostics {
             $correcoes.DHCP.Estado = "Não recomendada"
         }
     }
+    # Resultados indeterminados não autorizam inferir falha nem acionar correções automaticamente.
     if ($null -eq $dnsTest) { $correcoes.DNS.Estado = "Não acionada: teste indeterminado" }
     if ($estadoRota -eq "Indeterminada" -or ($estadoRota -eq "Convencional" -and $null -eq $gatewayTest)) { $correcoes.DHCP.Estado = "Não acionada: teste indeterminado" }
     Show-NetworkSummary -resultados $resultados -correcoes $correcoes -estadoRota $estadoRota
@@ -946,8 +1025,11 @@ function Invoke-NetworkDiagnostics {
     }
 }
 
-# ===== 08 — Menu principal =====
+# -------------------- Menu principal ---------------------
 
+# Exibe o menu, encaminha a opção ao diagnóstico e permite novas execuções.
+# Suprime temporariamente o progresso para evitar resíduos visuais no terminal
+# e restaura a preferência original mesmo se ocorrer uma exceção.
 function Show-NetworkMenu {
     do {
         Clear-Host
@@ -965,6 +1047,7 @@ function Show-NetworkMenu {
 
         switch ($opcao) {
             "1" {
+                # Salva a preferência da sessão para restaurá-la no finally após o diagnóstico.
                 $progressoAnterior = $global:ProgressPreference
 
                 try {
@@ -976,6 +1059,7 @@ function Show-NetworkMenu {
                 }
             }
             "2" {
+                # Salva a preferência da sessão para restaurá-la no finally após o diagnóstico.
                 $progressoAnterior = $global:ProgressPreference
 
                 try {
