@@ -7,7 +7,7 @@ Desktop.ini
 
 # Logs and reports
 *.log
-/reports/
+reports/
 
 # Temporary files
 *.tmp
