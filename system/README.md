@@ -355,5 +355,3 @@ Como a janela padrão é de 24 horas, as ocorrências deixaram de aparecer nas c
 ## Status
 
 Implementação e validação concluídas.
-
-[Voltar ao IT-Ops-Toolkit](../README.md)
